@@ -20,6 +20,7 @@ set(PLUGIN_NAME "air_window_control_plugin")
 list(APPEND PLUGIN_SOURCES
   "air_window_control_plugin.cpp"
   "air_window_control_plugin.h"
+  "hot_key_codec.h"
   "window_style_policy.h"
 )
 

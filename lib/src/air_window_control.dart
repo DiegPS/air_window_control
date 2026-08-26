@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import 'air_global_hot_key.dart';
 import 'air_window_listener.dart';
 
 class AirWindowControl {
@@ -28,12 +29,14 @@ class AirWindowControl {
   Future<void> _methodCallHandler(MethodCall call) async {
     if (call.method == 'onEvent') {
       final eventName = call.arguments['eventName'] as String;
-      for (final l in _listeners) {
+      for (final l in List<AirWindowListener>.of(_listeners)) {
         switch (eventName) {
           case 'captureProtectionChanged':
             l.onCaptureProtectionChanged(
               call.arguments['enabled'] as bool? ?? false,
             );
+          case 'globalHotKeyPressed':
+            l.onGlobalHotKeyPressed(call.arguments['id'] as String);
         }
       }
     }
@@ -57,6 +60,36 @@ class AirWindowControl {
       'enabled': enabled,
     });
     return result ?? false;
+  }
+
+  /// Registers a system-wide shortcut and reports activations to
+  /// [AirWindowListener.onGlobalHotKeyPressed].
+  ///
+  /// Throws [PlatformException] when the identifier is already registered or
+  /// the key combination is owned by Windows or another application.
+  Future<bool> registerGlobalHotKey(AirGlobalHotKey hotKey) async {
+    if (!Platform.isWindows) return false;
+    final registered =
+        await _channel.invokeMethod<bool>('registerGlobalHotKey', {
+      'id': hotKey.id,
+      'key': hotKey.key.platformName,
+      'modifiers': hotKey.modifiers
+          .map((modifier) => modifier.platformName)
+          .toList(growable: false),
+    });
+    return registered ?? false;
+  }
+
+  /// Unregisters a previously registered system-wide shortcut.
+  Future<void> unregisterGlobalHotKey(String id) async {
+    if (!Platform.isWindows) return;
+    await _channel.invokeMethod<void>('unregisterGlobalHotKey', {'id': id});
+  }
+
+  /// Unregisters every system-wide shortcut owned by this plugin instance.
+  Future<void> unregisterAllGlobalHotKeys() async {
+    if (!Platform.isWindows) return;
+    await _channel.invokeMethod<void>('unregisterAllGlobalHotKeys');
   }
 }
 
