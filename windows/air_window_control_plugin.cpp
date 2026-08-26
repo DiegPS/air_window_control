@@ -1,7 +1,8 @@
 #include "air_window_control_plugin.h"
 
-#include <dwmapi.h>
 #include <windows.h>
+
+#include "window_style_policy.h"
 
 #ifndef WDA_EXCLUDEFROMCAPTURE
 #define WDA_EXCLUDEFROMCAPTURE 0x00000011
@@ -20,7 +21,9 @@ namespace air_window_control {
 
 namespace {
 
-LONG g_saved_style = 0;
+bool g_click_through_enabled = false;
+bool g_capture_protection_enabled = false;
+bool g_had_layered_before_managed_styles = false;
 
 bool ExtractEnabled(const flutter::EncodableValue* args) {
   if (!args) return false;
@@ -44,6 +47,30 @@ void LogWindowDiag(HWND hwnd, const char* tag) {
            tag, hwnd, IsWindow(hwnd), IsWindowVisible(hwnd),
            (unsigned long)style, (unsigned long)exstyle, parent, owner);
   OutputDebugStringA(buf);
+}
+
+void ApplyManagedExtendedStyles(HWND hwnd, bool click_through,
+                                bool capture_protection) {
+  const bool was_managed =
+      g_click_through_enabled || g_capture_protection_enabled;
+  const bool will_be_managed = click_through || capture_protection;
+  LONG_PTR exstyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+
+  if (!was_managed && will_be_managed) {
+    g_had_layered_before_managed_styles = (exstyle & WS_EX_LAYERED) != 0;
+  }
+
+  exstyle = ComposeManagedExtendedStyle(
+      exstyle, click_through, capture_protection,
+      g_had_layered_before_managed_styles);
+
+  SetWindowLongPtr(hwnd, GWL_EXSTYLE, exstyle);
+  g_click_through_enabled = click_through;
+  g_capture_protection_enabled = capture_protection;
+
+  if (!will_be_managed) {
+    g_had_layered_before_managed_styles = false;
+  }
 }
 
 }  // namespace
@@ -87,44 +114,9 @@ void AirWindowControlPlugin::HandleMethodCall(
   const std::string& method = method_call.method_name();
   const HWND hwnd = GetRootHwnd();
 
-  if (method == "setFrameless") {
-    if (enabled) {
-      g_saved_style = GetWindowLong(hwnd, GWL_STYLE);
-      const LONG new_style =
-          (g_saved_style & ~(WS_OVERLAPPEDWINDOW)) | WS_POPUP;
-      SetWindowLong(hwnd, GWL_STYLE, new_style);
-
-      DWMNCRENDERINGPOLICY policy = DWMNCRP_DISABLED;
-      DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY,
-                            &policy, sizeof(policy));
-
-      SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
-                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
-                   SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
-    } else {
-      if (g_saved_style != 0) {
-        SetWindowLong(hwnd, GWL_STYLE, g_saved_style);
-        g_saved_style = 0;
-      }
-
-      DWMNCRENDERINGPOLICY policy = DWMNCRP_USEWINDOWSTYLE;
-      DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY,
-                            &policy, sizeof(policy));
-
-      SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
-                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
-                   SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
-    }
-    result->Success();
-    return;
-  }
-
   if (method == "setClickThrough") {
-    const LONG exstyle = GetWindowLong(hwnd, GWL_EXSTYLE);
-    SetWindowLong(hwnd, GWL_EXSTYLE,
-                  enabled
-                      ? (exstyle | WS_EX_LAYERED | WS_EX_TRANSPARENT)
-                      : (exstyle & ~(WS_EX_LAYERED | WS_EX_TRANSPARENT)));
+    ApplyManagedExtendedStyles(hwnd, enabled,
+                               g_capture_protection_enabled);
     result->Success();
     return;
   }
@@ -146,19 +138,19 @@ void AirWindowControlPlugin::HandleMethodCall(
     LogWindowDiag(hwnd,
                   enabled ? "APPLY_EXCLUDE" : "APPLY_NONE");
 
+    const bool previous_capture_protection = g_capture_protection_enabled;
     if (enabled) {
-      LONG_PTR exstyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
-      if (!(exstyle & WS_EX_LAYERED)) {
-        SetWindowLongPtr(hwnd, GWL_EXSTYLE, exstyle | WS_EX_LAYERED);
-        OutputDebugStringA(
-            "[AirWindow] Added WS_EX_LAYERED for excludeFromCapture\n");
-      }
+      ApplyManagedExtendedStyles(hwnd, g_click_through_enabled, true);
     }
 
     DWORD affinity = enabled ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE;
     BOOL ok = SetWindowDisplayAffinity(hwnd, affinity);
 
     if (!ok) {
+      if (enabled) {
+        ApplyManagedExtendedStyles(hwnd, g_click_through_enabled,
+                                   previous_capture_protection);
+      }
       char err[256];
       snprintf(err, sizeof(err),
                "[AirWindow] SetWindowDisplayAffinity(%lu) FAILED, "
@@ -167,6 +159,10 @@ void AirWindowControlPlugin::HandleMethodCall(
       OutputDebugStringA(err);
       result->Success(flutter::EncodableValue(false));
       return;
+    }
+
+    if (!enabled) {
+      ApplyManagedExtendedStyles(hwnd, g_click_through_enabled, false);
     }
 
     OutputDebugStringA(

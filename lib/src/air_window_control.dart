@@ -11,8 +11,9 @@ class AirWindowControl {
 
   static final AirWindowControl instance = AirWindowControl._();
 
-  final MethodChannel _channel =
-      const MethodChannel('com.airchat/air_window_control');
+  final MethodChannel _channel = const MethodChannel(
+    'com.airchat/air_window_control',
+  );
 
   final List<AirWindowListener> _listeners = [];
 
@@ -31,18 +32,11 @@ class AirWindowControl {
         switch (eventName) {
           case 'captureProtectionChanged':
             l.onCaptureProtectionChanged(
-                call.arguments['enabled'] as bool? ?? false);
+              call.arguments['enabled'] as bool? ?? false,
+            );
         }
       }
     }
-  }
-
-  /// Frameless real: quita WS_OVERLAPPEDWINDOW, deshabilita shadow DWM.
-  /// Igual a Wails: Frameless:true + DisableFramelessWindowDecorations:true.
-  /// Solo tiene efecto en Windows.
-  Future<void> setFrameless(bool enabled) async {
-    if (!Platform.isWindows) return;
-    await _channel.invokeMethod('setFrameless', {'enabled': enabled});
   }
 
   /// Activa/desactiva click-through (WS_EX_TRANSPARENT | WS_EX_LAYERED).
@@ -59,8 +53,9 @@ class AirWindowControl {
   /// aun no visible).
   Future<bool> setExcludeFromCapture(bool enabled) async {
     if (!Platform.isWindows) return false;
-    final result = await _channel.invokeMethod<bool>(
-        'setExcludeFromCapture', {'enabled': enabled});
+    final result = await _channel.invokeMethod<bool>('setExcludeFromCapture', {
+      'enabled': enabled,
+    });
     return result ?? false;
   }
 }

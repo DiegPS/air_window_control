@@ -20,6 +20,7 @@ set(PLUGIN_NAME "air_window_control_plugin")
 list(APPEND PLUGIN_SOURCES
   "air_window_control_plugin.cpp"
   "air_window_control_plugin.h"
+  "window_style_policy.h"
 )
 
 # Define the plugin library target. Its name must not be changed (see comment
@@ -46,7 +47,7 @@ target_compile_definitions(${PLUGIN_NAME} PRIVATE FLUTTER_PLUGIN_IMPL)
 # dependencies here.
 target_include_directories(${PLUGIN_NAME} INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_link_libraries(${PLUGIN_NAME} PRIVATE flutter flutter_wrapper_plugin dwmapi.lib)
+target_link_libraries(${PLUGIN_NAME} PRIVATE flutter flutter_wrapper_plugin)
 
 # List of absolute paths to libraries that should be bundled with the plugin.
 # This list could contain prebuilt libraries, or libraries created by an
